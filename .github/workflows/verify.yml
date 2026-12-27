@@ -1,0 +1,30 @@
+name: Check the offline installer
+on:
+  push:
+    branches: [checks/installer]
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: "ea95a514a267b843dd411f7e4f4204f136c2285f"
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the original cases on the parent
+        run: |
+          git restore --source=HEAD^ --worktree -- tests/install.sh
+          sh tests/install.sh
+          git restore --worktree -- tests/install.sh
+      - name: Run the installer checks with the wget cases
+        shell: bash
+        run: |
+          sh tests/install.sh | tee "$RUNNER_TEMP/results"
+          grep -Fq 'Install a verified release through wget without curl' "$RUNNER_TEMP/results"
+          grep -Fq 'Reject an unsupported CPU before calling wget' "$RUNNER_TEMP/results"
+          test "$(grep -c '^PASS' "$RUNNER_TEMP/results")" -eq 16
+          git diff --exit-code
+          cargo fmt --check
