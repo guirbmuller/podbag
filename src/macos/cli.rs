@@ -177,14 +177,22 @@ pub fn vm_command(args: &[String]) -> i32 {
             }
             _ => return 1,
         },
-        Some("status") if rest.iter().any(|a| a == "--json") => {
-            paths().map(|p| println!("{}", status_json(&p)))
-        }
+        Some("status") => match rest {
+            [] => paths().map(|p| println!("{}", status(&p))),
+            [arg] if arg == "--json" => paths().map(|p| println!("{}", status_json(&p))),
+            [arg] if matches!(arg.as_str(), "--help" | "-h") => {
+                println!("usage: podbag vm status [--json]");
+                Ok(())
+            }
+            _ => Err(format!(
+                "unexpected arguments: {}\nusage: podbag vm status [--json]",
+                rest.join(" ")
+            )),
+        },
         Some("storage") => paths().and_then(|p| storage_command(&p, rest)),
         Some("resources") => {
             super::host::home().and_then(|home| super::resources::command(&home, &args[1..]))
         }
-        Some("status") => paths().map(|p| println!("{}", status(&p))),
         Some("stop") => stop(),
         Some("restart") => {
             let yes = rest.iter().any(|a| a == "--yes" || a == "-y");

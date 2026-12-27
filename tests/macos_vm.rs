@@ -3247,3 +3247,38 @@ fn vm_status_json_start_stop_and_restart() {
     assert_eq!(s["state"], "stopped");
     assert!(s["containers"].is_null());
 }
+
+#[test]
+fn status_validates_options_without_booting() {
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_podbag"))
+            .env("PODBAG_MAC_HOME", home.path())
+            .args(["vm", "status"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let plain = run(&[]);
+    assert!(plain.status.success());
+    assert_eq!(plain.stdout, b"stopped\n");
+    let json = run(&["--json"]);
+    assert!(json.status.success());
+    assert!(
+        serde_json::from_slice::<serde_json::Value>(&json.stdout)
+            .unwrap()
+            .is_object()
+    );
+    for args in [
+        &["--jsno"][..],
+        &["bad"],
+        &["--json", "--jsno"],
+        &["--json", "--json"],
+    ] {
+        let out = run(args);
+        assert!(!out.status.success() && out.stdout.is_empty() && !out.stderr.is_empty());
+    }
+    let help = run(&["--help"]);
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("podbag vm status"));
+}
