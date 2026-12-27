@@ -105,6 +105,9 @@ pub enum Cmd {
         /// Print the full engine report as JSON
         #[arg(long)]
         json: bool,
+        /// Print selected fields, for example {{.ServerVersion}}
+        #[arg(long, conflicts_with = "json", value_name = "TEMPLATE")]
+        format: Option<String>,
     },
     /// Check that this system can run podbag containers
     Check {

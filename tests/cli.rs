@@ -152,6 +152,27 @@ fn info_reports_local_state_without_an_api_service() {
     );
     let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(info["ServerVersion"], env!("CARGO_PKG_VERSION"));
+    let formatted = run(&["--format", "{{.ServerVersion}}"]);
+    assert!(formatted.status.success());
+    assert_eq!(
+        formatted.stdout,
+        format!("{}\n", info["ServerVersion"].as_str().unwrap()).as_bytes()
+    );
+    let nested = run(&["--format", "{{.Containers}}: {{ .Swarm.LocalNodeState }}"]);
+    assert!(nested.status.success());
+    assert_eq!(
+        nested.stdout,
+        format!("0: {}\n", info["Swarm"]["LocalNodeState"].as_str().unwrap()).as_bytes()
+    );
+    for invalid in ["{{.Unknown}}", "{{ServerVersion}}", "{{.ServerVersion"] {
+        let out = run(&["--format", invalid]);
+        assert!(!out.status.success() && out.stdout.is_empty() && !out.stderr.is_empty());
+    }
+    assert!(
+        !run(&["--json", "--format", "{{.ServerVersion}}"])
+            .status
+            .success()
+    );
     assert_eq!(info["DockerRootDir"], data.to_str().unwrap());
     assert_eq!(info["OSType"], "linux");
     for key in [

@@ -840,7 +840,7 @@ fn dispatch(cmd: Cmd) -> i32 {
             aws_version,
         } => terraform::command(action, &project, &aws_version),
         Cmd::Completions { shell } => completions::print(shell),
-        Cmd::Info { json } => info::run(json),
+        Cmd::Info { json, format } => info::run(json, format.as_deref()),
         Cmd::Lab { cmd } => lesson::command(cmd),
         Cmd::Sandbox { cmd } => sandbox::command(cmd),
         Cmd::Run(a) => run::run(a),

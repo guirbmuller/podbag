@@ -1,11 +1,46 @@
 use serde_json::Value;
 
-pub fn run(json: bool) -> i32 {
+fn render(info: &Value, mut template: &str) -> Result<String, String> {
+    let mut output = String::new();
+    while let Some((literal, rest)) = template.split_once("{{") {
+        output.push_str(literal);
+        let (action, tail) = rest.split_once("}}").ok_or("unclosed template action")?;
+        let path = action
+            .trim()
+            .strip_prefix('.')
+            .ok_or("expected a field such as .ServerVersion")?;
+        let mut value = info;
+        for field in path.split('.') {
+            value = value
+                .get(field)
+                .ok_or_else(|| format!("unknown info field .{path}"))?;
+        }
+        match value {
+            Value::String(text) => output.push_str(text),
+            _ => output.push_str(&value.to_string()),
+        }
+        template = tail;
+    }
+    output.push_str(template);
+    Ok(output)
+}
+
+pub fn run(json: bool, format: Option<&str>) -> i32 {
     let info = match podbag::paths::dirs().and_then(|dirs| podbag::api::system::engine_info(&dirs))
     {
         Ok(info) => info,
         Err(e) => return crate::image::report(&e),
     };
+    if let Some(template) = format {
+        match render(&info, template) {
+            Ok(text) => println!("{text}"),
+            Err(error) => {
+                eprintln!("podbag info: {error}");
+                return 1;
+            }
+        }
+        return 0;
+    }
     if json {
         println!("{info}");
         return 0;
