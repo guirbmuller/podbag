@@ -1,0 +1,58 @@
+name: Verify macOS VM status
+on:
+  push:
+    branches: [checks/macos-status]
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: "16b314d9708f3fb1e330bdf55d5238336ed3b375"
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check the platform and formatting
+        run: |
+          sw_vers
+          uname -m
+          test "$(uname -m)" = arm64
+          rustup update stable --no-self-update
+          rustup default stable
+          rustc --version
+          cargo fmt --check
+      - name: Run the new test against the parent and reproduce the typo
+        shell: bash
+        run: |
+          git restore --source=HEAD^ --worktree -- src/macos/cli.rs
+          if cargo test --locked --test macos_vm status_validates_options_without_booting -- --exact 2>&1 | tee "$RUNNER_TEMP/before.log"; then
+            exit 1
+          fi
+          grep -F '0 passed; 1 failed' "$RUNNER_TEMP/before.log"
+          export PODBAG_MAC_HOME="$(mktemp -d)"
+          for arg in --jsno --help; do
+            echo "$ podbag vm status $arg"
+            target/debug/podbag vm status "$arg"
+            echo "exit status $?"
+          done
+      - name: Check the corrected command and its exit status
+        shell: bash
+        run: |
+          git restore --worktree -- src/macos/cli.rs
+          cargo test --locked --test macos_vm status_validates_options_without_booting -- --exact 2>&1 | tee "$RUNNER_TEMP/after.log"
+          grep -F '1 passed; 0 failed' "$RUNNER_TEMP/after.log"
+          export PODBAG_MAC_HOME="$(mktemp -d)"
+          for arg in --jsno --help; do
+            echo "$ podbag vm status $arg"
+            code=0
+            target/debug/podbag vm status "$arg" 2>&1 || code=$?
+            echo "exit status $code"
+          done
+          git diff --exit-code
+      - name: Run the full macOS suite
+        run: cargo test --locked
