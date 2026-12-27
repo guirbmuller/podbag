@@ -579,9 +579,22 @@ fn host_body(d: &mut Desktop, ui: &mut Ui, p: &mut PullPanel, body: Rect) {
         ButtonKind::Primary,
         true,
     );
+    let v = p.host.content().trim().to_string();
+    let valid = podbag_desktop_core::images::valid_registry_host(&v);
+    if !valid && !v.is_empty() {
+        let mut y = r.y + 112.;
+        let red = ui.theme.red;
+        note(
+            ui,
+            r,
+            &mut y,
+            "Enter a registry hostname without credentials",
+            red,
+        );
+    }
     if save || enter {
-        let v = p.host.content().trim().to_string();
-        if v.is_empty() {
+        if !valid {
+            p.focus = Some(HOST);
             return;
         }
         d.pull_hosts.retain(|(id, _)| id != loc.id);

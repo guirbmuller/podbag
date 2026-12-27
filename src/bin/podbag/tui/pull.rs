@@ -79,6 +79,14 @@ impl App {
     pub(super) fn pull_key(&mut self, key: KeyEvent, mut form: PullForm) -> Effect {
         let effect = match key.code {
             KeyCode::F(2) => return Effect::ChooseRegistry,
+            KeyCode::F(3) | KeyCode::Enter | KeyCode::Down
+                if form.place().needs_host()
+                    && !podbag::client::registries::valid_registry_host(&form.host) =>
+            {
+                form.on_host = true;
+                form.error = Some("Enter a registry hostname without credentials".into());
+                Effect::None
+            }
             KeyCode::F(3) => return Effect::RegistryLogin(form.place()),
             KeyCode::Esc => {
                 self.mode = Mode::List;
@@ -156,6 +164,7 @@ impl App {
                     return Effect::None;
                 }
                 if form.on_host {
+                    form.error = None;
                     Effect::None
                 } else {
                     form.chosen = None;

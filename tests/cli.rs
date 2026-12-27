@@ -415,3 +415,25 @@ fn system_network_settings_enforces_an_optional_revision() {
     assert!(run(&["--set", &prefs.to_string()]).status.success());
     assert_eq!(read()["preferences"], prefs);
 }
+
+#[test]
+fn registry_without_a_hostname_does_not_overwrite_the_saved_one() {
+    let profile = tempfile::tempdir().unwrap();
+    let run = |host: Option<&str>| {
+        Command::new(BIN)
+            .env("PODBAG_UI_DIR", profile.path())
+            .args(["settings", "registry", "host", "custom"])
+            .args(host)
+            .output()
+            .unwrap()
+    };
+    for good in ["registry.example.com:5000", "[::1]:5000"] {
+        assert!(run(Some(good)).status.success());
+        let rejected = run(Some("https://:5000"));
+        assert!(!rejected.status.success() && !rejected.stderr.is_empty());
+        let current = run(None);
+        assert!(current.status.success());
+        let value: serde_json::Value = serde_json::from_slice(&current.stdout).unwrap();
+        assert_eq!(value["host"], good);
+    }
+}

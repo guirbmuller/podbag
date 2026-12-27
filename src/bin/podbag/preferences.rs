@@ -115,11 +115,7 @@ pub fn registry_place(name: &str, host: Option<&str>, saved: &Value) -> Option<L
 
 pub fn save_registry_host(place: &Location) -> Result<(), String> {
     let host = place.host();
-    if !place.needs_host()
-        || host.is_empty()
-        || host.contains('@')
-        || host.chars().any(char::is_whitespace)
-    {
+    if !place.needs_host() || !podbag::client::registries::valid_registry_host(&host) {
         return Err("Enter a configurable registry hostname without credentials".into());
     }
     choice::update_json(&file("registry-hosts.json")?, |v| {

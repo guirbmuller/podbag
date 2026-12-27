@@ -296,6 +296,28 @@ fn normalize(server: &str) -> String {
     }
 }
 
+/// Check the normalized host before saving an address or opening a login form.
+pub fn valid_registry_host(server: &str) -> bool {
+    let host = normalize(server);
+    if host.is_empty() || host.contains(['@', '?', '#']) || host.chars().any(char::is_whitespace) {
+        return false;
+    }
+    if let Some(ip) = host.strip_prefix('[') {
+        let Some((ip, suffix)) = ip.split_once(']') else {
+            return false;
+        };
+        return ip.parse::<std::net::Ipv6Addr>().is_ok()
+            && (suffix.is_empty()
+                || suffix
+                    .strip_prefix(':')
+                    .is_some_and(|port| port.parse::<u16>().is_ok()));
+    }
+    let (name, port) = host
+        .split_once(':')
+        .map_or((host.as_str(), None), |(name, port)| (name, Some(port)));
+    !name.is_empty() && !name.contains(['[', ']']) && port.is_none_or(|s| s.parse::<u16>().is_ok())
+}
+
 /// The docker CLI's config folder for this user (`DOCKER_CONFIG`, else `~/.docker`).
 pub fn config_dir() -> Option<PathBuf> {
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
@@ -551,6 +573,28 @@ mod tests {
     use super::*;
     use crate::client::run::Ran;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn configurable_registry_needs_a_hostname() {
+        for bad in [
+            "https://:5000",
+            ":5000",
+            "https://",
+            "a b",
+            "user@host",
+            "[]:5000",
+            "host:bad",
+        ] {
+            assert!(!valid_registry_host(bad), "{bad}");
+        }
+        for good in [
+            "https://registry.example.com:5000/path",
+            "localhost",
+            "[::1]:5000",
+        ] {
+            assert!(valid_registry_host(good), "{good}");
+        }
+    }
 
     #[test]
     fn hosts_labels_and_all() {
