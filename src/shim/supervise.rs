@@ -943,6 +943,11 @@ pub(crate) fn finish(
     {
         // Under the state lock: a pause that read "running" cannot write it back now.
         let _lock = state::lock_state(dirs, &spec.id);
+        if spec.health.is_some()
+            && let Err(error) = crate::health::stopped(dirs, &spec.id)
+        {
+            eprintln!("podbag: {error}");
+        }
         let _ = state::write_state(dirs, &spec.id, &st);
     }
     // The runtime forgets it and its root is unmounted before anyone hears of the exit: a

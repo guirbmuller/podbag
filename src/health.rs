@@ -322,6 +322,14 @@ fn write(dirs: &Dirs, id: &str, health: &Health) -> Result<()> {
         })
 }
 
+/// Stop the monitor without inventing a failed probe.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn stopped(dirs: &Dirs, id: &str) -> Result<()> {
+    let mut health = read(dirs, id).unwrap_or_default();
+    health.status = Status::Unhealthy;
+    write(dirs, id, &health)
+}
+
 /// A start begins a new health: the old record goes.
 pub fn reset(dirs: &Dirs, id: &str) {
     let _ = std::fs::remove_file(dirs.container_dir(id).join(RECORD));
@@ -467,6 +475,12 @@ pub fn probe_main(id: &str, in_start_period: bool) -> i32 {
         else {
             return 1;
         };
+        let Ok(run) = crate::state::read_state(&dirs, id) else {
+            return 1;
+        };
+        if run.status != crate::state::Status::Running {
+            return 0;
+        }
         let start = now_text();
         let (exit_code, output) = run_check(id, &config);
         let probe = Probe {
@@ -475,6 +489,19 @@ pub fn probe_main(id: &str, in_start_period: bool) -> i32 {
             exit_code,
             output,
         };
+        // A slow check must not overwrite the final status or the next run.
+        let Ok(_lock) = crate::state::lock_state(&dirs, id) else {
+            return 1;
+        };
+        let Ok(current) = crate::state::read_state(&dirs, id) else {
+            return 1;
+        };
+        if current.status != crate::state::Status::Running
+            || (current.pid, current.pid_start, current.started)
+                != (run.pid, run.pid_start, run.started)
+        {
+            return 0;
+        }
         let health = after(read(&dirs, id), probe, &config, in_start_period);
         match write(&dirs, id, &health) {
             Ok(()) => 0,
@@ -630,6 +657,33 @@ mod tests {
             exit_code: code,
             output: format!("{code}"),
         }
+    }
+
+    #[test]
+    fn ending_health_preserves_the_history_until_restart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dirs = Dirs {
+            data: tmp.path().join("data"),
+            runtime: tmp.path().join("run"),
+            config: tmp.path().join("cfg"),
+        };
+        let id = "ab".repeat(32);
+        std::fs::create_dir_all(dirs.container_dir(&id)).unwrap();
+        let config = config(2);
+        let mut health = after(None, probe(0), &config, false);
+        health = after(Some(health), probe(1), &config, false);
+        assert_eq!(health.status, Status::Healthy);
+        write(&dirs, &id, &health).unwrap();
+        stopped(&dirs, &id).unwrap();
+        health.status = Status::Unhealthy;
+        assert_eq!(read(&dirs, &id), Some(health));
+        reset(&dirs, &id);
+        assert_eq!(
+            read(&dirs, &id).unwrap_or_default().status,
+            Status::Starting
+        );
+        stopped(&dirs, &id).unwrap();
+        assert_eq!(read(&dirs, &id).unwrap().status, Status::Unhealthy);
     }
 
     #[test]
