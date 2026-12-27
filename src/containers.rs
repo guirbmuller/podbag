@@ -45,6 +45,9 @@ pub struct ContainerInfo {
     /// How many times its restart policy started it again since the user last started it.
     #[serde(default)]
     pub restart_count: u32,
+    /// A restart is due, but there is no running process yet.
+    #[serde(skip)]
+    pub restarting: bool,
     /// Its health since its last start, when it has a check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<crate::health::Health>,
@@ -175,13 +178,13 @@ impl ContainerHandle {
         Ok(Lookup(state::Lookup::new(&paths::dirs()?)))
     }
 
-    /// Containers, newest first. Without `all`, only running ones.
+    /// Containers, newest first. Without `all`, only running or restarting ones.
     pub fn list(all: bool) -> Result<Vec<ContainerInfo>> {
         let dirs = paths::dirs()?;
         let mut out = Vec::new();
         for id in state::list_ids(&dirs)? {
             if let Ok(info) = info_of(&dirs, &id) {
-                if all || info.state.status == Status::Running {
+                if all || info.state.status == Status::Running || info.restarting {
                     out.push(info);
                 }
             }
@@ -1152,6 +1155,14 @@ fn info_of(dirs: &Dirs, id: &str) -> Result<ContainerInfo> {
         (None, crate::spec::Rootfs::Dir { path }) => path.clone(),
         (None, crate::spec::Rootfs::Overlay { lower, .. }) => lower.clone(),
     };
+    let restart_count = crate::restart::record(dirs, id).count;
+    let restarting = st.status == Status::Exited
+        && crate::restart::wanted(
+            &spec.restart,
+            st.exit_code.unwrap_or(-1),
+            crate::restart::stopped_by_user(dirs, id),
+            restart_count,
+        );
     Ok(ContainerInfo {
         id: id.to_string(),
         name: spec.name,
@@ -1159,7 +1170,8 @@ fn info_of(dirs: &Dirs, id: &str) -> Result<ContainerInfo> {
         command: spec.command,
         state: st,
         mounts: spec.mounts.iter().map(MountInfo::from).collect(),
-        restart_count: crate::restart::record(dirs, id).count,
+        restart_count,
+        restarting,
         health: spec
             .health
             .as_ref()

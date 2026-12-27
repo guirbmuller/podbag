@@ -52,6 +52,11 @@ pub fn ps(all: bool, quiet: bool) -> i32 {
 
 pub fn inspect(target: &str) -> i32 {
     let json = match ContainerHandle::get(target).and_then(|h| h.info()) {
+        Ok(info) if info.restarting => {
+            let mut json = serde_json::json!(info);
+            json["state"]["status"] = "restarting".into();
+            serde_json::to_string_pretty(&json)
+        }
         Ok(info) => serde_json::to_string_pretty(&info),
         // Not a container: maybe an image.
         Err(e) if e.kind == ErrorKind::NotFound => match Image::get(target) {
@@ -342,6 +347,9 @@ fn status(c: &ContainerInfo, now: u64) -> String {
         Status::Exited => {
             let code = c.state.exit_code.map_or("?".to_string(), |c| c.to_string());
             let ago = human_duration(now.saturating_sub(c.state.finished.unwrap_or(now)));
+            if c.restarting {
+                return format!("Restarting ({code}) {ago} ago");
+            }
             match c.state.oom {
                 Some(reason) => format!("Exited ({code}, out of memory: {reason}) {ago} ago"),
                 None => format!("Exited ({code}) {ago} ago"),

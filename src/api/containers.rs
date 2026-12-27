@@ -237,7 +237,8 @@ pub(super) fn shape(
         dir: &dir,
         volumes: &volumes,
         now: state::now(),
-        restart_count: crate::restart::record(&ctx.dirs, &info.id).count,
+        restart_count: info.restart_count,
+        restarting: info.restarting,
         health: info.health.as_ref(),
     });
     #[cfg(target_os = "linux")]
@@ -322,7 +323,13 @@ fn matches(
         "label" => values.iter().all(|w| label_matches(w, &spec.labels)),
         "name" => values.iter().any(|v| name_matches(v, &spec.name)),
         "id" => values.iter().any(|v| info.id.starts_with(v.as_str())),
-        "status" => values.iter().any(|v| v == state_label(&info.state)),
+        "status" => values.iter().any(|v| {
+            v == if info.restarting {
+                "restarting"
+            } else {
+                state_label(&info.state)
+            }
+        }),
         "health" => {
             let health = info.health.as_ref().map_or("none", |h| h.status.name());
             values.iter().any(|v| v == health)
@@ -378,7 +385,7 @@ fn list(req: &Request, ctx: &Ctx) -> Reply {
     let infos = ok_or_reply!(ContainerHandle::list(true));
     let mut out = Vec::new();
     for info in infos {
-        if !all && info.state.status != Status::Running {
+        if !all && info.state.status != Status::Running && !info.restarting {
             continue;
         }
         let Ok(spec) = state::read_config(&ctx.dirs, &info.id) else {

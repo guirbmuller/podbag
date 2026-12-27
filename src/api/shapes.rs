@@ -24,6 +24,7 @@ pub struct Facts<'a> {
     pub now: u64,
     /// How many times the restart policy started it again.
     pub restart_count: u32,
+    pub restarting: bool,
     /// Its health since its last start, when it has a check.
     pub health: Option<&'a crate::health::Health>,
 }
@@ -56,10 +57,13 @@ pub fn list_entry(f: &Facts) -> Value {
         "Created": f.state.created,
         "Ports": ports,
         "Labels": f.spec.labels,
-        "State": state_label(f.state),
+        "State": if f.restarting { "restarting" } else { state_label(f.state) },
         "Status": format!(
             "{}{}",
-            status_text(f.state, f.now),
+            if f.restarting {
+                format!("Restarting ({}) {} ago", f.state.exit_code.unwrap_or(-1),
+                        super::docker::human_duration(f.now.saturating_sub(f.state.finished.unwrap_or(f.now))))
+            } else { status_text(f.state, f.now) },
             f.health
                 .filter(|_| f.state.status == Status::Running && !f.state.paused)
                 .map_or("", |h| h.status.ps_suffix())
@@ -130,10 +134,10 @@ pub fn inspect(f: &Facts) -> Value {
         "Path": f.spec.command.first().cloned().unwrap_or_default(),
         "Args": f.spec.command.iter().skip(1).collect::<Vec<_>>(),
         "State": {
-            "Status": state_label(st),
+            "Status": if f.restarting { "restarting" } else { state_label(st) },
             "Running": running,
             "Paused": running && st.paused,
-            "Restarting": false,
+            "Restarting": f.restarting,
             "OOMKilled": st.oom.is_some(),
             "Dead": false,
             "Pid": if running { st.pid.unwrap_or(0) } else { 0 },
@@ -542,6 +546,7 @@ mod tests {
             volumes: Path::new("/d/volumes"),
             now: 1061,
             restart_count: 0,
+            restarting: false,
             health: None,
         };
         let i = inspect(&facts);
@@ -645,6 +650,7 @@ mod tests {
             volumes: Path::new("/d/volumes"),
             now: 1012,
             restart_count: 0,
+            restarting: false,
             health: None,
         };
         let i = inspect(&facts);
@@ -655,5 +661,17 @@ mod tests {
         let l = list_entry(&facts);
         assert_eq!(l["Status"], "Exited (3) 10 seconds ago");
         assert_eq!(l["Ports"], json!([]));
+        assert_eq!(i["State"]["Restarting"], false);
+        let waiting = Facts {
+            restarting: true,
+            ..facts
+        };
+        let i = inspect(&waiting);
+        assert_eq!(i["State"]["Status"], "restarting");
+        assert_eq!(i["State"]["Restarting"], true);
+        assert_eq!(i["State"]["ExitCode"], 3);
+        let l = list_entry(&waiting);
+        assert_eq!(l["State"], "restarting");
+        assert_eq!(l["Status"], "Restarting (3) 10 seconds ago");
     }
 }
