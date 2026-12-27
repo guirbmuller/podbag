@@ -314,10 +314,7 @@ fn ports(c: &ContainerInfo) -> String {
         .ports
         .iter()
         .map(|p| {
-            let proto = match p.proto {
-                podbag::network::Proto::Tcp => "tcp",
-                podbag::network::Proto::Udp => "udp",
-            };
+            let proto = protocol(p.proto);
             format!(
                 "{}:{}->{}/{proto}",
                 p.host_ip, p.host_port, p.container_port
@@ -370,4 +367,89 @@ pub(crate) fn print_table<const N: usize>(
     rows: &[[String; N]],
 ) -> podbag::Result<()> {
     crate::table::print_table(header, rows, "   ")
+}
+
+fn protocol(proto: podbag::network::Proto) -> &'static str {
+    match proto {
+        podbag::network::Proto::Tcp => "tcp",
+        podbag::network::Proto::Udp => "udp",
+    }
+}
+
+fn bindings(
+    ports: &[podbag::network::PortMapping],
+    query: Option<&str>,
+) -> podbag::Result<Vec<String>> {
+    let selection = match query {
+        Some(q) if q.contains(':') => {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "invalid port",
+                "expected a container port",
+                "use 80 or 80/tcp",
+            ));
+        }
+        Some(q) => Some(podbag::network::parse_publish_arg(q)?),
+        None => None,
+    };
+    let mut lines = Vec::new();
+    for p in ports {
+        let endpoint = format!("{}:{}", p.host_ip, p.host_port);
+        match selection {
+            Some(q) if q.container_port == p.container_port && q.proto == p.proto => {
+                lines.push(endpoint)
+            }
+            Some(_) => (),
+            None => lines.push(format!(
+                "{}/{} -> {endpoint}",
+                p.container_port,
+                protocol(p.proto)
+            )),
+        }
+    }
+    if let Some(q) = query
+        && lines.is_empty()
+    {
+        return Err(Error::new(
+            ErrorKind::NotFound,
+            format!("no published port for {q}"),
+            "no matching port binding",
+            "omit the port to list all bindings",
+        ));
+    }
+    Ok(lines)
+}
+
+pub fn port(container: &str, query: Option<&str>) -> i32 {
+    let result = ContainerHandle::get(container)
+        .and_then(|h| h.info())
+        .and_then(|info| bindings(&info.state.ports, query));
+    match result {
+        Ok(lines) => {
+            for line in lines {
+                println!("{line}");
+            }
+            0
+        }
+        Err(e) => report(&e),
+    }
+}
+
+#[test]
+fn port_filters_protocol_and_reports_missing_bindings() {
+    use podbag::network::parse_publish_arg;
+    let ports = [
+        parse_publish_arg("127.0.0.1:18080:80/tcp").unwrap(),
+        parse_publish_arg("127.0.0.1:18081:80/udp").unwrap(),
+    ];
+    for q in ["80/tcp", "80"] {
+        assert_eq!(bindings(&ports, Some(q)).unwrap(), ["127.0.0.1:18080"]);
+    }
+    assert_eq!(
+        bindings(&ports, None).unwrap(),
+        ["80/tcp -> 127.0.0.1:18080", "80/udp -> 127.0.0.1:18081"]
+    );
+    for q in ["81", "80/x", "1:80", "0"] {
+        assert!(bindings(&ports, Some(q)).is_err());
+    }
 }

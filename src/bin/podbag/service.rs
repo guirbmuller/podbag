@@ -28,6 +28,7 @@ pub fn cli_activity(cmd: &crate::args::Cmd) -> Option<std::fs::File> {
             | Cmd::Commit { .. }
             | Cmd::Export { .. }
             | Cmd::Diff { .. }
+            | Cmd::Port { .. }
             | Cmd::Ps { .. }
             | Cmd::Inspect { .. }
             | Cmd::Logs { .. }

@@ -165,6 +165,12 @@ pub enum Cmd {
     },
     /// List the files a container changed: A added, C changed, D deleted
     Diff { container: String },
+    /// Show published endpoints for a container
+    Port {
+        container: String,
+        #[arg(value_name = "PORT/PROTO")]
+        port: Option<String>,
+    },
     /// List containers
     Ps {
         /// Show all containers (default: only running ones)
