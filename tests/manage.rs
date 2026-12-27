@@ -566,3 +566,23 @@ fn without_a_cgroup_what_exists_is_shown_and_the_rest_explained() {
     ok(&podbag(&sb, &["update", "--restart", "always", "bare"]));
     ok(&podbag(&sb, &["rm", "-f", "bare"]));
 }
+
+#[test]
+fn wait_prints_the_exit_code_without_failing_the_cli() {
+    let sb = Sandbox::new();
+    start(
+        &sb,
+        "batch",
+        &["--network", "none"],
+        &["sh", "-c", "sleep 1 && exit 7"],
+    );
+    let first = podbag(&sb, &["wait", "batch"]);
+    assert_eq!(ok(&first), "7");
+    assert_eq!(first.stdout, b"7\n");
+    let info = inspect(&sb, "batch");
+    let second = podbag(&sb, &["wait", info["id"].as_str().unwrap()]);
+    assert_eq!(ok(&second), "7");
+    assert_eq!(second.stdout, b"7\n");
+    let missing = podbag(&sb, &["wait", "missing"]);
+    assert!(!missing.status.success() && missing.stdout.is_empty() && !missing.stderr.is_empty());
+}

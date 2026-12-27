@@ -216,6 +216,10 @@ pub fn restart(targets: &[String], seconds: Option<i64>) -> i32 {
     })
 }
 
+pub fn wait(target: String) -> i32 {
+    each(&[target], |h| h.wait().map(|code| println!("{code}")))
+}
+
 pub fn stop(targets: &[String], seconds: Option<i64>) -> i32 {
     each(targets, |h| {
         h.stop_configured(seconds).map(|_| println!("{}", h.id()))

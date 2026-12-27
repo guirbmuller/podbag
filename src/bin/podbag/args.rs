@@ -194,6 +194,8 @@ pub enum Cmd {
         #[arg(required = true)]
         containers: Vec<String>,
     },
+    /// Wait for a container to exit and print its exit code
+    Wait { container: String },
     /// Stop containers: SIGTERM, then SIGKILL after a timeout
     Stop {
         /// Seconds to wait before SIGKILL

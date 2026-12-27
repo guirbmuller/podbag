@@ -32,6 +32,7 @@ pub fn cli_activity(cmd: &crate::args::Cmd) -> Option<std::fs::File> {
             | Cmd::Inspect { .. }
             | Cmd::Logs { .. }
             | Cmd::Rm { .. }
+            | Cmd::Wait { .. }
             | Cmd::Stop { .. }
             | Cmd::Kill { .. }
             | Cmd::Exec(_)

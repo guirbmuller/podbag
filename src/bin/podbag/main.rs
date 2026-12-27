@@ -986,6 +986,7 @@ fn dispatch(cmd: Cmd) -> i32 {
         #[cfg(not(target_os = "linux"))]
         Cmd::ExtendedNetwork(_) => unsupported(),
         Cmd::Network { cmd } => network::run(cmd),
+        Cmd::Wait { container } => container::wait(container),
         Cmd::Stop { time, containers } => container::stop(&containers, time),
         Cmd::Kill { signal, containers } => container::kill(&containers, &signal),
         Cmd::Exec(a) => container::exec(a),
