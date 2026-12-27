@@ -38,6 +38,7 @@ pub(super) struct Service {
     pub key: String,
     pub name: String,
     pub image: String,
+    pub explicit_image: bool,
     pub build: Option<Build>,
     pub config: Value,
     pub dependencies: BTreeMap<String, Dependency>,
@@ -444,6 +445,7 @@ impl Project {
             },
             None => None,
         };
+        let explicit_image = def.image.is_some();
         let image = match def.image {
             Some(image) => image,
             None if build.is_some() => format!("{}-{}", self.name, key.to_ascii_lowercase()),
@@ -531,6 +533,7 @@ impl Project {
             key: key.into(),
             name,
             image,
+            explicit_image,
             build,
             config,
             dependencies: def.depends_on,

@@ -22,6 +22,15 @@ fn id(value: &Value) -> Result<&str> {
 }
 
 impl Project {
+    pub(super) fn pull(&self, client: &Client, targets: &[String]) -> Result<()> {
+        for service in &self.services {
+            if service.explicit_image && (targets.is_empty() || targets.contains(&service.key)) {
+                service.pull(client)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn service(&self, key: &str) -> Result<&Service> {
         self.services
             .iter()
@@ -380,13 +389,13 @@ impl Service {
         }
         match &self.build {
             Some(build) => build.run(self, false, false),
-            None => {
-                let auth = registry_auth(&self.image);
-                match client.pull_auth(&self.image, auth.as_deref(), |_| {}) {
-                    Ok(()) => Ok(()),
-                    Err(error) => Err(error.into()),
-                }
-            }
+            None => self.pull(client),
         }
+    }
+
+    fn pull(&self, client: &Client) -> Result<()> {
+        let auth = registry_auth(&self.image);
+        client.pull_auth(&self.image, auth.as_deref(), |_| {})?;
+        Ok(())
     }
 }

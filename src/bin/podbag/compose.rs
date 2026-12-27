@@ -51,6 +51,8 @@ enum Action {
         #[arg(short, long, conflicts_with_all = ["services", "profiles"])]
         quiet: bool,
     },
+    /// Fetch declared images without building or starting services
+    Pull { services: Vec<String> },
     /// Build all services or just the ones named
     Build {
         #[arg(long)]
@@ -131,7 +133,9 @@ fn dispatch(args: Vec<OsString>) -> Result<()> {
         };
     }
     let targets = match &options.action {
-        Action::Build { services, .. } | Action::Up { services, .. } => services.as_slice(),
+        Action::Pull { services }
+        | Action::Build { services, .. }
+        | Action::Up { services, .. } => services.as_slice(),
         Action::Run { service, .. }
         | Action::Exec { service, .. }
         | Action::Logs {
@@ -209,6 +213,7 @@ fn dispatch(args: Vec<OsString>) -> Result<()> {
         Err(error) => return Err(error.into()),
     };
     match options.action {
+        Action::Pull { services } => project.pull(&client, &services),
         Action::Up { .. } => project.up(&client, None),
         Action::Down { volumes, timeout } => project.down(&client, volumes, timeout),
         Action::Ps { all, format } => {

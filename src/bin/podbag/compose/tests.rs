@@ -250,3 +250,47 @@ fn ps_json_writes_container_details() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn pull_only_fetches_requested_declared_images() -> Result<()> {
+    use clap::Parser;
+    super::Options::try_parse_from(["compose", "pull", "web"])?;
+    let mut file = tempfile::NamedTempFile::new()?;
+    file.write_all(
+        b"services:
+  web: {image: busybox:latest, depends_on: [db], profiles: [dev]}
+  db: {image: alpine}
+  local: {build: .}
+",
+    )?;
+    let load = |targets: &[String], profiles: &[String]| {
+        Project::load(
+            vec![file.path().into()],
+            &[],
+            Some("test".into()),
+            super::Selection {
+                targets,
+                profiles,
+                ..Default::default()
+            },
+        )
+    };
+    let engine = FakeEngine::start(|_, _| json(200, json!({"status":"ok"})));
+    load(&[], &[])?.pull(&engine.client, &[])?;
+    let web = ["web".to_owned()];
+    load(&web, &[])?.pull(&engine.client, &web)?;
+    assert_eq!(
+        engine.requests(),
+        [
+            "POST /images/create?fromImage=alpine",
+            "POST /images/create?fromImage=busybox&tag=latest",
+        ]
+    );
+    let enabled = load(&[], &["dev".into()])?;
+    enabled.pull(&engine.client, &[])?;
+    assert_eq!(engine.requests().len(), 4);
+    assert!(load(&["missing".into()], &[]).is_err());
+    let broken = FakeEngine::start(|_, _| json(200, json!({"error":"denied"})));
+    assert!(enabled.pull(&broken.client, &[]).is_err());
+    Ok(())
+}
