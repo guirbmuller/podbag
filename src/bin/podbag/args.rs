@@ -7,6 +7,12 @@ pub struct Cli {
     pub cmd: Cmd,
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+pub enum InspectKind {
+    Container,
+    Image,
+}
+
 #[derive(Subcommand)]
 pub enum Cmd {
     /// Run Terraform with a project-specific AWS provider mirror
@@ -174,8 +180,12 @@ pub enum Cmd {
         #[arg(short, long)]
         quiet: bool,
     },
-    /// Show a container's details as JSON
-    Inspect { container: String },
+    /// Show a container or image as JSON
+    Inspect {
+        #[arg(long = "type", value_enum)]
+        kind: Option<InspectKind>,
+        container: String,
+    },
     /// Show a container's output
     Logs {
         /// Keep printing new output until the container ends

@@ -566,3 +566,47 @@ fn without_a_cgroup_what_exists_is_shown_and_the_rest_explained() {
     ok(&podbag(&sb, &["update", "--restart", "always", "bare"]));
     ok(&podbag(&sb, &["rm", "-f", "bare"]));
 }
+
+#[test]
+fn inspect_type_selects_only_the_requested_kind() {
+    let sb = Sandbox::new();
+    let registry = FakeRegistry::start(false);
+    registry.push(
+        "web",
+        "v1",
+        &TestImage {
+            layers: vec![alpine_layer()],
+            config: serde_json::json!({"Cmd": ["sh"]}),
+        },
+    );
+    let source = format!("{}/web:v1", registry.host);
+    ok(&podbag(&sb, &["pull", &source]));
+    ok(&podbag(&sb, &["tag", &source, "web"]));
+    assert!(
+        !podbag(&sb, &["inspect", "--type", "container", "web"])
+            .status
+            .success()
+    );
+    assert!(inspect(&sb, "web")["digest"].is_string());
+    ok(&podbag(&sb, &["create", "--name", "web", "web", "true"]));
+    let typed = |kind| podbag(&sb, &["inspect", "--type", kind, "web"]);
+    let container: serde_json::Value = serde_json::from_str(&ok(&typed("container"))).unwrap();
+    assert_eq!(container, inspect(&sb, "web"));
+    assert_eq!(container["name"], "web");
+    let image: serde_json::Value = serde_json::from_str(&ok(&typed("image"))).unwrap();
+    assert!(image["digest"].is_string());
+    assert!(!typed("unknown").status.success());
+    assert!(
+        !podbag(
+            &sb,
+            &[
+                "inspect",
+                "--type",
+                "image",
+                container["id"].as_str().unwrap()
+            ]
+        )
+        .status
+        .success()
+    );
+}

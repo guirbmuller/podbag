@@ -50,15 +50,23 @@ pub fn ps(all: bool, quiet: bool) -> i32 {
     .map_or_else(|e| report(&e), |()| 0)
 }
 
-pub fn inspect(target: &str) -> i32 {
-    let json = match ContainerHandle::get(target).and_then(|h| h.info()) {
-        Ok(info) => serde_json::to_string_pretty(&info),
-        // Not a container: maybe an image.
-        Err(e) if e.kind == ErrorKind::NotFound => match Image::get(target) {
+pub fn inspect(target: &str, kind: Option<crate::args::InspectKind>) -> i32 {
+    use crate::args::InspectKind;
+    let image = || Image::get(target);
+    let json = if matches!(kind, Some(InspectKind::Image)) {
+        match image() {
             Ok(image) => serde_json::to_string_pretty(&image),
-            Err(_) => return report(&e),
-        },
-        Err(e) => return report(&e),
+            Err(e) => return report(&e),
+        }
+    } else {
+        match ContainerHandle::get(target).and_then(|h| h.info()) {
+            Ok(info) => serde_json::to_string_pretty(&info),
+            Err(e) if kind.is_none() && e.kind == ErrorKind::NotFound => match image() {
+                Ok(image) => serde_json::to_string_pretty(&image),
+                Err(_) => return report(&e),
+            },
+            Err(e) => return report(&e),
+        }
     };
     println!("{}", json.unwrap_or_default());
     0

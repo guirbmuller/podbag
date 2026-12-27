@@ -968,7 +968,7 @@ fn dispatch(cmd: Cmd) -> i32 {
         | Cmd::Secret(_)
         | Cmd::Config(_) => unsupported(),
         Cmd::Ps { all, quiet } => container::ps(all, quiet),
-        Cmd::Inspect { container: c } => container::inspect(&c),
+        Cmd::Inspect { container: c, kind } => container::inspect(&c, kind),
         Cmd::Logs {
             follow,
             container: c,
