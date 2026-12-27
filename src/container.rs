@@ -71,6 +71,8 @@ pub struct Container {
     #[serde(default)]
     stop_timeout: Option<i64>,
     #[serde(default)]
+    stop_signal: Option<String>,
+    #[serde(default)]
     restart: crate::restart::RestartPolicy,
     #[serde(default)]
     health: Option<crate::health::HealthSettings>,
@@ -139,7 +141,9 @@ impl Container {
 
     /// A container from a pulled image. It gets its own writable layer on top of the image.
     pub fn from_image(image: &Image) -> Container {
-        Container::new(Source::Image(image.clone()))
+        let mut container = Container::new(Source::Image(image.clone()));
+        container.stop_signal = image.config.stop_signal.clone();
+        container
     }
 
     fn new(source: Source) -> Container {
@@ -174,6 +178,7 @@ impl Container {
             extra_networks: Vec::new(),
             fixed_addresses: Default::default(),
             stop_timeout: None,
+            stop_signal: None,
             restart: Default::default(),
             health: None,
             console_size: None,
@@ -261,6 +266,12 @@ impl Container {
     /// [`Container::auto_remove`].
     pub fn restart(mut self, policy: crate::restart::RestartPolicy) -> Container {
         self.restart = policy;
+        self
+    }
+
+    /// Override the stop signal inherited from the image.
+    pub fn stop_signal(mut self, signal: impl Into<String>) -> Container {
+        self.stop_signal = Some(signal.into());
         self
     }
 
@@ -1260,6 +1271,7 @@ mod linux_launch {
                     extra_hosts: c.extra_hosts.clone(),
                     dns: c.dns.clone(),
                     stop_timeout: c.stop_timeout,
+                    stop_signal: c.stop_signal.clone(),
                     restart: c.restart,
                     health: health.clone(),
                     console_size: c.console_size,
@@ -1310,6 +1322,7 @@ mod linux_launch {
                         extra_hosts: c.extra_hosts.clone(),
                         dns: c.dns.clone(),
                         stop_timeout: c.stop_timeout,
+                        stop_signal: c.stop_signal.clone(),
                         restart: c.restart,
                         health: health.clone(),
                         console_size: c.console_size,

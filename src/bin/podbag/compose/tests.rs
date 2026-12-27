@@ -250,3 +250,23 @@ fn ps_json_writes_container_details() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn compose_validates_and_forwards_the_stop_signal() -> Result<()> {
+    let load = |signal: &str| -> Result<Project> {
+        let mut file = tempfile::NamedTempFile::new()?;
+        writeln!(
+            file,
+            "services:\n  web:\n    image: alpine\n    stop_signal: {signal}"
+        )?;
+        Project::load(
+            vec![file.path().into()],
+            &[],
+            Some("test".into()),
+            super::Selection::default(),
+        )
+    };
+    assert_eq!(load("SIGINT")?.services[0].config["StopSignal"], "SIGINT");
+    assert!(load("INVALID").is_err());
+    Ok(())
+}

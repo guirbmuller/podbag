@@ -93,6 +93,9 @@ pub struct ContainerSpec {
     /// Seconds allowed for a graceful stop. A negative value allows an unlimited wait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stop_timeout: Option<i64>,
+    /// Signal sent before the grace period. Older records use SIGTERM.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_signal: Option<String>,
     /// When the container is started again after it ended (`--restart`).
     #[serde(default)]
     pub restart: crate::restart::RestartPolicy,
@@ -599,6 +602,14 @@ impl ContainerSpec {
                 next,
             ))
         };
+        #[cfg(unix)]
+        if self
+            .stop_signal
+            .as_deref()
+            .is_some_and(|s| crate::signals::parse(s).is_none())
+        {
+            return invalid("invalid stop signal", "use a signal name or number");
+        }
         if self.command.is_empty() || self.command[0].is_empty() {
             return invalid(
                 "no command was given",
@@ -808,6 +819,7 @@ pub(crate) fn spec_fixture() -> ContainerSpec {
         extra_hosts: Vec::new(),
         dns: Default::default(),
         stop_timeout: None,
+        stop_signal: None,
         restart: Default::default(),
         health: None,
         console_size: None,

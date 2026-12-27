@@ -102,6 +102,19 @@ fn map_create_with(
     if let Some(hostname) = non_empty(&body["Hostname"]) {
         c = c.hostname(hostname);
     }
+    if !body["StopSignal"].is_null() && body["StopSignal"] != "" {
+        let signal = body["StopSignal"]
+            .as_str()
+            .filter(|s| crate::signals::parse(s).is_some())
+            .ok_or_else(|| {
+                invalid(
+                    "invalid StopSignal",
+                    "unknown signal",
+                    "use a signal name or number",
+                )
+            })?;
+        c = c.stop_signal(signal);
+    }
     if !body["StopTimeout"].is_null() {
         let seconds = body["StopTimeout"].as_i64().ok_or_else(|| {
             invalid(
@@ -1446,6 +1459,17 @@ mod tests {
                 Ok(_) => panic!("{mode} {endpoints} was accepted"),
             }
         }
+    }
+
+    #[test]
+    fn stop_signal_uses_the_image_unless_overridden() {
+        let mut image = image();
+        image.config.stop_signal = Some("SIGINT".into());
+        let (default, _) = map_create(&json!({}), None, &image).unwrap();
+        assert_eq!(fields(&default)["stop_signal"], "SIGINT");
+        let (custom, _) = map_create(&json!({"StopSignal":"QUIT"}), None, &image).unwrap();
+        assert_eq!(fields(&custom)["stop_signal"], "QUIT");
+        assert!(map_create(&json!({"StopSignal":"UNKNOWN"}), None, &image).is_err());
     }
 
     #[test]

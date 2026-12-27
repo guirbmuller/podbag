@@ -90,6 +90,7 @@ fn shim_reports_unsupported_and_removes_the_container_directory() {
         extra_hosts: Vec::new(),
         dns: Default::default(),
         stop_timeout: None,
+        stop_signal: None,
         restart: Default::default(),
         health: None,
         console_size: None,

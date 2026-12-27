@@ -82,6 +82,7 @@ struct Definition {
     depends_on: BTreeMap<String, Dependency>,
     restart: String,
     stop_grace_period: Option<String>,
+    stop_signal: Option<String>,
     healthcheck: Option<Healthcheck>,
 }
 
@@ -526,6 +527,12 @@ impl Project {
                 "Binds": binds, "Tmpfs": tmpfs,
             }
         });
+        if let Some(signal) = def.stop_signal {
+            if podbag::signals::parse(&signal).is_none() {
+                return Err(format!("invalid stop_signal {signal}").into());
+            }
+            config["StopSignal"] = json!(signal);
+        }
         config["Labels"][HASH] = json!(sha256_hex(&serde_json::to_vec(&config)?));
         Ok(Service {
             key: key.into(),

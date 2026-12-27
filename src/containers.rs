@@ -275,7 +275,7 @@ impl ContainerHandle {
         }
     }
 
-    /// SIGTERM, then SIGKILL if the container still runs after `timeout`.
+    /// The configured stop signal, then SIGKILL if the container still runs after `timeout`.
     /// Returns its exit code. Stopping a container that has ended just returns its code.
     pub fn stop(&self, timeout: Duration) -> Result<i32> {
         self.stop_in(&paths::dirs()?, Some(timeout))
@@ -298,7 +298,12 @@ impl ContainerHandle {
     }
 
     fn stop_in(&self, dirs: &Dirs, timeout: Option<Duration>) -> Result<i32> {
-        if self.kill_in(dirs, libc::SIGTERM).is_err() && !self.signal_a_start(dirs, libc::SIGTERM) {
+        let signal = state::read_config(dirs, &self.id)?
+            .stop_signal
+            .as_deref()
+            .and_then(crate::signals::parse)
+            .unwrap_or(libc::SIGTERM);
+        if self.kill_in(dirs, signal).is_err() && !self.signal_a_start(dirs, signal) {
             // Already ended, or ending: the shim (if still there) or the state has the code.
             return self.wait_in(dirs);
         }
@@ -1194,7 +1199,13 @@ mod tests {
             for stream in listener.incoming().take(3) {
                 let Ok(stream) = stream else { return };
                 let response = match control::read_request(&stream) {
-                    Some(Request::Kill { .. } | Request::Attach) => Response::Failed {
+                    Some(Request::Kill { signal }) => {
+                        assert_eq!(signal, libc::SIGINT);
+                        Response::Failed {
+                            error: control::not_running(&id),
+                        }
+                    }
+                    Some(Request::Attach) => Response::Failed {
                         error: control::not_running(&id),
                     },
                     Some(Request::Wait) => Response::Exited { exit_code: code },
@@ -1251,6 +1262,10 @@ mod tests {
             ports: Vec::new(),
             paused: false,
         };
+        let mut spec = crate::spec::spec_fixture();
+        spec.id = id.clone();
+        spec.stop_signal = Some("SIGINT".into());
+        state::write_config(&dirs, &spec).unwrap();
         state::write_state(&dirs, &id, &running).unwrap();
         let _shim_alive = state::hold_shim_lock(&dirs, &id).unwrap();
         let shim = exiting_shim(&dirs, &id, 3);

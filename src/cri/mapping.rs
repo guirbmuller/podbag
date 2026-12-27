@@ -540,6 +540,7 @@ pub fn container_spec(
         extra_hosts: Vec::new(),
         dns: Default::default(),
         stop_timeout: None,
+        stop_signal: None,
         restart: Default::default(),
         health: None,
         console_size: None,

@@ -1080,6 +1080,9 @@ pub struct RunArgs {
     /// Start it again after it ends: no, always, unless-stopped, on-failure[:max]
     #[arg(long, value_name = "POLICY")]
     pub restart: Option<String>,
+    /// Override the stop signal from the image
+    #[arg(long)]
+    pub stop_signal: Option<String>,
     /// A command that checks the container's health (run with /bin/sh -c)
     #[arg(long = "health-cmd", value_name = "COMMAND")]
     pub health_cmd: Option<String>,

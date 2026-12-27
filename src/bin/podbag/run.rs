@@ -109,6 +109,9 @@ fn build(args: RunArgs) -> podbag::Result<Container> {
     if let Some(policy) = &args.restart {
         c = c.restart(policy.parse()?);
     }
+    if let Some(signal) = args.stop_signal {
+        c = c.stop_signal(signal);
+    }
     if let Some(settings) = health {
         c = c.health(settings);
     }
