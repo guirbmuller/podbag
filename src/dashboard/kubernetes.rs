@@ -106,7 +106,7 @@ fn kubectl(args: &[&str]) -> Result<Vec<u8>, String> {
 /// 67850 memcache.go:265] …`): for a server that refuses connections, kubectl logs one such
 /// line for each attempt before the line that tells the failure. Output of only log lines
 /// stays, each line once.
-fn message(stderr: &str) -> String {
+pub(super) fn message(stderr: &str) -> String {
     let lines: Vec<&str> = stderr
         .lines()
         .map(str::trim)

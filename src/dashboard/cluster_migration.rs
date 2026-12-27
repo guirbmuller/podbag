@@ -21,13 +21,16 @@ impl Scope<'_> {
         Ok(cmd)
     }
     fn get(&self, args: &[&str]) -> Result<Value, String> {
+        serde_json::from_slice(&self.fetch(args)?).map_err(|e| e.to_string())
+    }
+    fn fetch(&self, args: &[&str]) -> Result<Vec<u8>, String> {
         let out = self
             .command()?
             .args(args)
             .args(["--request-timeout=30s", "-o", "json"])
             .output()
             .map_err(ioerr)?;
-        serde_json::from_slice(&checked(out)?).map_err(|e| e.to_string())
+        checked(out)
     }
     fn json(&self, args: &[&str], data: &Value) -> Result<Vec<u8>, String> {
         let mut child = self
@@ -87,10 +90,23 @@ fn checked(out: Output) -> Result<Vec<u8>, String> {
         Err(format!(
             "kubectl {}: {}",
             out.status,
-            String::from_utf8_lossy(&out.stderr).trim()
+            super::kubernetes::message(&String::from_utf8_lossy(&out.stderr))
         ))
     }
 }
+fn destination_claim(claim: &str, data: &[u8]) -> Result<(), String> {
+    if data.trim_ascii().is_empty() {
+        return Err(format!("Migrate destination PVC {claim} first"));
+    }
+    let dependency: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+    if dependency["metadata"]["annotations"][COPY_STATE].as_str() == Some("copying") {
+        return Err(format!(
+            "Data migration is incomplete for destination PVC {claim}"
+        ));
+    }
+    Ok(())
+}
+
 fn drop_fields(v: &mut Value, fields: &[&str]) {
     if let Some(map) = v.as_object_mut() {
         for key in fields {
@@ -369,14 +385,8 @@ pub fn migrate(
     };
     for vol in template["volumes"].as_array().into_iter().flatten() {
         if let Some(claim) = vol["persistentVolumeClaim"]["claimName"].as_str() {
-            let dependency = dst
-                .get(&["get", "pvc", claim])
-                .map_err(|e| format!("Migrate destination PVC {claim} first: {e}"))?;
-            if dependency["metadata"]["annotations"][COPY_STATE].as_str() == Some("copying") {
-                return Err(format!(
-                    "Data migration is incomplete for destination PVC {claim}"
-                ));
-            }
+            let data = dst.fetch(&["get", "pvc", claim, "--ignore-not-found"])?;
+            destination_claim(claim, &data)?;
         }
         if vol["hostPath"].is_object() {
             return Err("A hostPath volume requires a separate host data transfer".into());
@@ -421,6 +431,43 @@ pub fn migrate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_missing_claims_need_migration() {
+        assert_eq!(
+            destination_claim("data", b" \n").unwrap_err(),
+            "Migrate destination PVC data first"
+        );
+        assert!(destination_claim("data", br#"{"metadata":{"name":"data"}}"#).is_ok());
+        let copying = json!({"metadata":{"annotations":{(COPY_STATE):"copying"}}});
+        assert!(
+            destination_claim("data", copying.to_string().as_bytes())
+                .unwrap_err()
+                .contains("incomplete")
+        );
+        assert!(
+            !destination_claim("data", b"{")
+                .unwrap_err()
+                .contains("Migrate")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn destination_errors_keep_the_server_message() {
+        use std::os::unix::process::ExitStatusExt;
+        for message in ["Forbidden", "connection refused", "Unauthorized"] {
+            let error = checked(Output {
+                status: std::process::ExitStatus::from_raw(1 << 8),
+                stdout: vec![],
+                stderr: format!("E1217 13:37:11.488981   78135 memcache.go:381] failed\n{message}")
+                    .into_bytes(),
+            })
+            .unwrap_err();
+            assert!(error.ends_with(message));
+            assert!(!error.contains("memcache.go"));
+        }
+    }
 
     #[test]
     fn service_is_portable_without_reusing_allocations() {
